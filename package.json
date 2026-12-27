@@ -1,9 +1,14 @@
 {
   "name": "walkstart",
   "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
   "scripts": {
-    "dev": "concurrently \"npm run dev --prefix apps/api\" \"npm run dev --prefix apps/web\"",
+    "dev": "concurrently \"npm run dev --prefix apps/api\" \"npm run dev --prefix apps/web -- --host 0.0.0.0\"",
     "build": "npm run build --prefix apps/api && npm run build --prefix apps/web",
+    "start": "node apps/api/start.js",
     "db:setup": "npm run db:migrate --prefix apps/api && npm run db:seed --prefix apps/api"
   },
   "devDependencies": {

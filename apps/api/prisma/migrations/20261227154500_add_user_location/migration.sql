@@ -1,0 +1,8 @@
+ALTER TABLE "User" ADD COLUMN "latitude" REAL;
+ALTER TABLE "User" ADD COLUMN "longitude" REAL;
+ALTER TABLE "User" ADD COLUMN "accuracy" REAL;
+ALTER TABLE "User" ADD COLUMN "formattedAddress" TEXT;
+ALTER TABLE "User" ADD COLUMN "locationCity" TEXT;
+ALTER TABLE "User" ADD COLUMN "state" TEXT;
+ALTER TABLE "User" ADD COLUMN "country" TEXT;
+ALTER TABLE "User" ADD COLUMN "postalCode" TEXT;

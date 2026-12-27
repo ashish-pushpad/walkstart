@@ -31,7 +31,7 @@ async function main() {
   for (let i = 0; i < places.length; i++) {
     const [name, description, category, city, address, coverImage] = places[i];
     await prisma.place.create({
-      data: { name, description, category, city, address, coverImage, mapUrl: "https://www.openstreetmap.org/", contributorId: [maya, arjun, zoe][i % 3].id },
+      data: { name, description, category, city, address, coverImage, googleMapsUrl: "https://www.openstreetmap.org/", contributorId: [maya, arjun, zoe][i % 3].id },
     });
   }
 

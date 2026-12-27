@@ -1,4 +1,5 @@
 import "dotenv/config";
+import path from "node:path";
 import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
 import bcrypt from "bcryptjs";
@@ -107,6 +108,17 @@ const placeInclude = {
   _count: { select: { likes: true, saves: true } },
 };
 
+function googleMapsUrl(latitude: number, longitude: number) {
+  return `https://www.google.com/maps?q=${latitude},${longitude}`;
+}
+
+function addressComponent(
+  components: Array<{ longText: string; types: string[] }> | undefined,
+  ...types: string[]
+) {
+  return components?.find((component) => types.some((type) => component.types.includes(type)))?.longText || null;
+}
+
 app.get("/api/health", (_req, res) => res.json({ ok: true, service: "walkstart-api" }));
 
 app.post("/api/auth/register", async (req, res, next) => {
@@ -145,8 +157,157 @@ app.get("/api/auth/me", auth, async (req: AuthedRequest, res, next) => {
   try {
     const user = await prisma.user.findUnique({ where: { id: req.userId } });
     if (!user) return res.status(404).json({ error: "User not found" });
-    const { passwordHash, ...safe } = user;
+    const {
+      passwordHash, latitude, longitude, accuracy, formattedAddress,
+      locationCity, state, country, postalCode, ...safe
+    } = user;
     res.json(safe);
+  } catch (error) { next(error); }
+});
+
+app.post("/api/location/reverse-geocode", auth, async (req: AuthedRequest, res, next) => {
+  try {
+    const { latitude, longitude } = z.object({
+      latitude: z.number().finite().min(-90).max(90),
+      longitude: z.number().finite().min(-180).max(180),
+    }).parse(req.body);
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+    if (!apiKey) {
+      return res.json({
+        formattedAddress: `${latitude}, ${longitude}`,
+        city: null,
+        state: null,
+        country: null,
+        postalCode: null,
+        latitude,
+        longitude,
+        googleMapsUrl: googleMapsUrl(latitude, longitude),
+      });
+    }
+
+    const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+    url.searchParams.set("latlng", `${latitude},${longitude}`);
+    url.searchParams.set("key", apiKey);
+    const response = await fetch(url);
+    const result = await response.json() as {
+      status: string;
+      error_message?: string;
+      results?: Array<{
+        formatted_address: string;
+        address_components: Array<{ long_name: string; types: string[] }>;
+      }>;
+    };
+    const firstResult = result.results?.[0];
+    if (!response.ok || result.status !== "OK" || !firstResult) {
+      const billingDisabled = /enable billing/i.test(result.error_message || "");
+      const googleStatus = !response.ok
+        ? `HTTP_${response.status}`
+        : result.status === "OK" && !firstResult ? "ZERO_RESULTS" : result.status;
+      const error = billingDisabled
+        ? "Google Maps billing is disabled for the Google Cloud project associated with GOOGLE_MAPS_API_KEY."
+        : googleStatus === "REQUEST_DENIED"
+          ? "Google Geocoding denied the request. Check that the Geocoding API is enabled and the API key allows server-side requests."
+          : googleStatus === "OVER_QUERY_LIMIT"
+            ? "Google Geocoding quota has been exceeded."
+            : googleStatus === "ZERO_RESULTS"
+              ? "Google Geocoding did not find an address for these coordinates."
+              : `Google reverse geocoding failed (${googleStatus || `HTTP_${response.status}`}).`;
+      console.error("Google reverse geocoding failed", {
+        httpStatus: response.status,
+        googleStatus,
+        billingDisabled,
+      });
+      return res.status(502).json({ error });
+    }
+
+    const component = (...types: string[]) => firstResult.address_components
+      .find((item) => types.some((type) => item.types.includes(type)))?.long_name || null;
+    const latitudeValue = latitude;
+    const longitudeValue = longitude;
+    res.json({
+      formattedAddress: firstResult.formatted_address,
+      city: component("locality", "postal_town", "sublocality_level_1", "administrative_area_level_2"),
+      state: component("administrative_area_level_1"),
+      country: component("country"),
+      postalCode: component("postal_code"),
+      latitude: latitudeValue,
+      longitude: longitudeValue,
+      googleMapsUrl: googleMapsUrl(latitudeValue, longitudeValue),
+    });
+  } catch (error) { next(error); }
+});
+
+app.get("/api/maps/autocomplete", auth, async (req: AuthedRequest, res, next) => {
+  try {
+    const input = z.string().trim().min(2).max(200).parse(req.query.input);
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: "Google Places search is not configured" });
+    const response = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "suggestions.placePrediction.placeId,suggestions.placePrediction.text.text,suggestions.placePrediction.structuredFormat.mainText.text",
+      },
+      body: JSON.stringify({ input }),
+    });
+    const result = await response.json() as {
+      suggestions?: Array<{
+        placePrediction?: {
+          placeId?: string;
+          text?: { text?: string };
+          structuredFormat?: { mainText?: { text?: string } };
+        };
+      }>;
+    };
+    if (!response.ok) return res.status(502).json({ error: "Google Places search is unavailable" });
+    res.json({
+      suggestions: (result.suggestions || []).flatMap(({ placePrediction }) =>
+        placePrediction?.placeId ? [{
+          placeId: placePrediction.placeId,
+          text: placePrediction.text?.text || "",
+          name: placePrediction.structuredFormat?.mainText?.text || placePrediction.text?.text || "",
+        }] : []),
+    });
+  } catch (error) { next(error); }
+});
+
+app.get("/api/maps/place/:placeId", auth, async (req: AuthedRequest, res, next) => {
+  try {
+    const placeId = z.string().trim().min(1).max(255).parse(req.params.placeId);
+    const apiKey = process.env.GOOGLE_MAPS_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: "Google Places details are not configured" });
+    const response = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+      headers: {
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "id,displayName,formattedAddress,location,addressComponents,googleMapsUri",
+      },
+    });
+    const result = await response.json() as {
+      id?: string;
+      displayName?: { text?: string };
+      formattedAddress?: string;
+      location?: { latitude?: number; longitude?: number };
+      addressComponents?: Array<{ longText: string; types: string[] }>;
+      googleMapsUri?: string;
+    };
+    const latitude = result.location?.latitude;
+    const longitude = result.location?.longitude;
+    if (!response.ok || !result.id || !result.formattedAddress || latitude === undefined || longitude === undefined) {
+      return res.status(502).json({ error: "Google Place details are unavailable" });
+    }
+    res.json({
+      googlePlaceId: result.id,
+      name: result.displayName?.text || "",
+      formattedAddress: result.formattedAddress,
+      city: addressComponent(result.addressComponents, "locality", "postal_town", "sublocality_level_1", "administrative_area_level_2"),
+      state: addressComponent(result.addressComponents, "administrative_area_level_1"),
+      country: addressComponent(result.addressComponents, "country"),
+      postalCode: addressComponent(result.addressComponents, "postal_code"),
+      latitude,
+      longitude,
+      googleMapsUrl: result.googleMapsUri || googleMapsUrl(latitude, longitude),
+    });
   } catch (error) { next(error); }
 });
 
@@ -177,6 +338,54 @@ app.get("/api/places", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.post("/api/places/nearby", async (req, res, next) => {
+  try {
+    const { latitude, longitude, radius, page, limit } = z.object({
+      latitude: z.coerce.number().finite().min(-90).max(90),
+      longitude: z.coerce.number().finite().min(-180).max(180),
+      radius: z.coerce.number().int().min(100).max(100_000).default(25_000),
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(30).default(12),
+    }).parse(req.body);
+    const latitudeDelta = radius / 111_320;
+    const longitudeDelta = Math.min(180, radius / (111_320 * Math.max(Math.cos(latitude * Math.PI / 180), 0.000001)));
+    const west = longitude - longitudeDelta;
+    const east = longitude + longitudeDelta;
+    const longitudeRanges = longitudeDelta >= 180
+      ? [{ minimum: -180, maximum: 180 }]
+      : west < -180
+        ? [{ minimum: -180, maximum: east }, { minimum: west + 360, maximum: 180 }]
+        : east > 180
+          ? [{ minimum: west, maximum: 180 }, { minimum: -180, maximum: east - 360 }]
+          : [{ minimum: west, maximum: east }];
+    const candidates = await prisma.place.findMany({
+      where: {
+        latitude: { gte: Math.max(-90, latitude - latitudeDelta), lte: Math.min(90, latitude + latitudeDelta) },
+        ...(longitudeRanges.length === 1
+          ? { longitude: { gte: longitudeRanges[0].minimum, lte: longitudeRanges[0].maximum } }
+          : { OR: longitudeRanges.map((range) => ({ longitude: { gte: range.minimum, lte: range.maximum } })) }),
+      },
+      include: placeInclude,
+    });
+    const radians = (degrees: number) => degrees * Math.PI / 180;
+    const nearby = candidates.flatMap((place) => {
+      if (place.latitude === null || place.longitude === null) return [];
+      const deltaLatitude = radians(place.latitude - latitude);
+      const deltaLongitude = radians(place.longitude - longitude);
+      const haversine = Math.sin(deltaLatitude / 2) ** 2
+        + Math.cos(radians(latitude)) * Math.cos(radians(place.latitude)) * Math.sin(deltaLongitude / 2) ** 2;
+      const arc = 2 * Math.atan2(Math.sqrt(Math.max(0, Math.min(1, haversine))), Math.sqrt(Math.max(0, 1 - haversine)));
+      const distanceMeters = 6_371_000 * arc;
+      return distanceMeters <= radius ? [{ ...place, distanceMeters, distanceKm: distanceMeters / 1000 }] : [];
+    }).sort((a, b) => a.distanceMeters - b.distanceMeters);
+    const start = (page - 1) * limit;
+    res.json({
+      items: nearby.slice(start, start + limit),
+      pagination: { page, limit, total: nearby.length, pages: Math.ceil(nearby.length / limit) },
+    });
+  } catch (error) { next(error); }
+});
+
 app.get("/api/places/:id", optionalAuth, async (req: AuthedRequest, res, next) => {
   try {
     const place = await prisma.place.findUnique({ where: { id: String(req.params.id) }, include: placeInclude });
@@ -199,23 +408,40 @@ const placeSchema = z.object({
   description: z.string().trim().min(10).max(2000),
   category: z.string().trim().min(1),
   city: z.string().trim().min(2).max(80),
-  address: z.string().trim().min(3).max(300),
-  latitude: z.number().finite().optional().nullable(),
-  longitude: z.number().finite().optional().nullable(),
-  mapUrl: z.string().trim().url().optional().or(z.literal("")),
+  address: z.string().trim().min(3).max(500),
+  latitude: z.number().finite().min(-90).max(90).optional().nullable(),
+  longitude: z.number().finite().min(-180).max(180).optional().nullable(),
+  state: z.string().trim().max(120).nullable().optional(),
+  country: z.string().trim().max(120).nullable().optional(),
+  googlePlaceId: z.string().trim().max(255).nullable().optional(),
+  googleMapsUrl: z.string().trim().url().optional().or(z.literal("")),
   coverImage: z.string().trim().url().optional().or(z.literal(""))
     .or(z.string().max(2_000_000).regex(/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/)),
+});
+const createPlaceSchema = placeSchema.extend({
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
 });
 
 app.post("/api/places", auth, async (req: AuthedRequest, res, next) => {
   try {
-    const body = placeSchema.parse(req.body);
+    const body = createPlaceSchema.parse(req.body);
     const normalizedName = body.name.toLowerCase().replace(/\s+/g, " ").trim();
     const duplicate = await prisma.place.findFirst({
       where: { contributorId: req.userId, name: { contains: normalizedName }, city: body.city },
     });
     if (duplicate) return res.status(409).json({ error: "You have already submitted a similar place" });
-    const place = await prisma.place.create({ data: { ...body, mapUrl: body.mapUrl || null, coverImage: body.coverImage || null, contributorId: req.userId! } });
+    const place = await prisma.place.create({
+      data: {
+        ...body,
+        googleMapsUrl: body.googleMapsUrl || googleMapsUrl(body.latitude, body.longitude),
+        coverImage: body.coverImage || null,
+        state: body.state || null,
+        country: body.country || null,
+        googlePlaceId: body.googlePlaceId || null,
+        contributorId: req.userId!,
+      },
+    });
     await recalculateBadges(req.userId!);
     res.status(201).json(place);
   } catch (error) { next(error); }
@@ -311,7 +537,10 @@ app.get("/api/users/:id", async (req, res, next) => {
     if (!user) return res.status(404).json({ error: "User not found" });
     const placeCount = user.places.length;
     const communityLove = await prisma.like.count({ where: { place: { contributorId: user.id }, userId: { not: user.id } } });
-    const { passwordHash, email, ...safe } = user;
+    const {
+      passwordHash, email, latitude, longitude, accuracy, formattedAddress,
+      locationCity, state, country, postalCode, ...safe
+    } = user;
     res.json({ ...safe, placeCount, communityLove });
   } catch (error) { next(error); }
 });
@@ -372,6 +601,15 @@ app.post("/api/payments/:id/mock-pay", auth, async (req: AuthedRequest, res, nex
   } catch (error) { next(error); }
 });
 
+const webBuildPath = path.resolve(__dirname, "../../../web/dist");
+app.use(express.static(webBuildPath));
+app.use((req, res, next) => {
+  if (req.method !== "GET" || req.path.startsWith("/api")) return next();
+  res.sendFile(path.join(webBuildPath, "index.html"), (error) => {
+    if (error) next(error);
+  });
+});
+
 app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
   if (error?.name === "ZodError") {
     return res.status(400).json({ error: "Please check the submitted fields", details: error.issues });
@@ -381,4 +619,4 @@ app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 const port = Number(process.env.PORT) || 4000;
-app.listen(port, () => console.log(`Walkstart API listening on http://localhost:${port}`));
+app.listen(port, "0.0.0.0", () => console.log(`Walkstart API listening on 0.0.0.0:${port}`));

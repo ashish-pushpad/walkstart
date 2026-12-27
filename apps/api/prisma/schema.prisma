@@ -8,21 +8,29 @@ datasource db {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  name         String
-  email        String       @unique
-  passwordHash String
-  avatar       String?
-  bio          String       @default("")
-  city         String       @default("")
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
-  places       Place[]
-  likes        Like[]
-  saves        SavedPlace[]
-  nextTrip     NextTrip[]
-  badges       UserBadge[]
-  payments     Payment[]
+  id               String       @id @default(cuid())
+  name             String
+  email            String       @unique
+  passwordHash     String
+  avatar           String?
+  bio              String       @default("")
+  city             String       @default("")
+  latitude         Float?
+  longitude        Float?
+  accuracy         Float?
+  formattedAddress String?
+  locationCity     String?
+  state            String?
+  country          String?
+  postalCode       String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  places           Place[]
+  likes            Like[]
+  saves            SavedPlace[]
+  nextTrip         NextTrip[]
+  badges           UserBadge[]
+  payments         Payment[]
 }
 
 model Place {
@@ -34,7 +42,10 @@ model Place {
   address       String
   latitude      Float?
   longitude     Float?
-  mapUrl        String?
+  state         String?
+  country       String?
+  googleMapsUrl String?      @map("mapUrl")
+  googlePlaceId String?
   coverImage    String?
   contributorId String
   createdAt     DateTime     @default(now())
@@ -46,6 +57,8 @@ model Place {
 
   @@index([category])
   @@index([city])
+  @@index([latitude, longitude])
+  @@index([googlePlaceId])
   @@index([contributorId])
 }
 
@@ -107,15 +120,15 @@ model UserBadge {
 }
 
 model Payment {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   userId        String
   amount        Int
-  status        String   @default("UNPAID")
+  status        String    @default("UNPAID")
   paymentMethod String?
   paidAt        DateTime?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
