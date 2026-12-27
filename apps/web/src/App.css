@@ -98,7 +98,7 @@ button { cursor: pointer; }
 .empty-state h3 { color: var(--ink); margin: 14px 0 4px; }
 .empty-state p { margin: 0; font-size: 13px; }
 .detail-page { max-width: 1180px; margin: auto; padding: 32px 24px 90px; }
-.detail-image { height: 480px; border-radius: 8px; overflow: hidden; position: relative; }
+.detail-image { width: 360px; max-width: 100%; height: 360px; border-radius: 8px; overflow: hidden; position: relative; }
 .detail-image img { width: 100%; height: 100%; object-fit: cover; }
 .detail-overlay { position: absolute; left: 20px; top: 20px; }
 .detail-grid { display: grid; grid-template-columns: 1fr 280px; gap: 70px; padding: 38px 8px 0; }
@@ -179,7 +179,7 @@ footer p { text-align: center; } footer span { text-align: right; }
   .explore-heading { align-items: start; }
   .explore-heading p { display: none; }
   .explore-heading h1 { font-size: 38px; }
-  .detail-image { height: 330px; }
+  .detail-image { height: 240px; }
   .detail-grid { grid-template-columns: 1fr; gap: 28px; }
   .detail-heading h1 { font-size: 38px; }
   .auth-page { grid-template-columns: 1fr; }
