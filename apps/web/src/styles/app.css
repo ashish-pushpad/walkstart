@@ -173,6 +173,13 @@ button { cursor: pointer; }
 .place-location-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
 .place-distance { margin-left: auto; font-weight: 700; color: var(--ink); }
 .place-gps-button { margin-top: 12px; }
+.image-picker { display: flex; flex-direction: column; gap: 10px; }
+.image-picker-label { font-size: 12px; font-weight: 800; }
+.image-picker-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.image-picker-actions .button { display: inline-flex; align-items: center; gap: 7px; }
+.image-picker-preview { position: relative; width: 100%; max-width: 420px; }
+.image-picker-preview .cover-image-preview { display: block; width: 100%; }
+.image-picker-remove { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.72); color: #fff; display: grid; place-items: center; cursor: pointer; }
 .profile-stats { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
 .profile-stats div { padding: 28px 0; display: flex; justify-content: space-between; align-items: end; }
 .profile-stats div + div { border-left: 1px solid var(--line); padding-left: 32px; }

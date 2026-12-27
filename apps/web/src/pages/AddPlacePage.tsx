@@ -6,7 +6,7 @@ import { ArrowRight, MapPin, Navigation } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../services/api/client'
 import { getCurrentPosition, geolocationErrorCode } from '../services/location/geolocation'
-import { handleCoverImageChange } from '../utils/images'
+import { ImagePicker } from '../components/places/ImagePicker'
 import type { PlaceLocation, PlaceSuggestion, User } from '../types'
 
 export function AddPlacePage({ user }: { user: User | null }) {
@@ -106,6 +106,10 @@ export function AddPlacePage({ user }: { user: User | null }) {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!user) return navigate('/login')
+    if (!coverImage) {
+      toast.error('Please add or take a photo before publishing.')
+      return
+    }
     if (!selectedPlace) {
       toast.error('Select the recommendation location before publishing.')
       return
@@ -149,8 +153,7 @@ export function AddPlacePage({ user }: { user: User | null }) {
       <div className="explore-heading"><div><span className="kicker">SHARE A DISCOVERY</span><h1>Add a recommendation</h1></div><p>Choose the place itself; your current location is only used if you are there.</p></div>
       <form className="place-form" onSubmit={submit}>
         <div className="form-grid">
-          <label className="full">Add an image<input name="coverImageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required onChange={e => handleCoverImageChange(e, setCoverImage)} /></label>
-          {coverImage && <img className="cover-image-preview" src={coverImage} alt="Recommendation preview" />}
+          <ImagePicker image={coverImage} onChange={setCoverImage} label="Add a photo" />
           <label className="full">Place title<input name="name" required minLength={2} maxLength={120} value={name} onChange={event => setName(event.target.value)} placeholder="A name people can remember" /></label>
           <label className="full">Description<textarea name="description" required minLength={10} maxLength={2000} rows={4} value={description} onChange={event => setDescription(event.target.value)} placeholder="What makes this place special?" /></label>
           <div className="full place-location-picker">

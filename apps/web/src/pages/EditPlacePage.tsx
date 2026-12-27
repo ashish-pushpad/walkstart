@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { api } from '../services/api/client'
 import { categories } from '../constants/categories'
 import { getCurrentPosition, geolocationErrorCode } from '../services/location/geolocation'
-import { handleCoverImageChange } from '../utils/images'
+import { ImagePicker } from '../components/places/ImagePicker'
 import type { PlaceLocation, PlaceSuggestion, User } from '../types'
 
 export function EditPlacePage({ user }: { user: User | null }) {
@@ -191,8 +191,11 @@ export function EditPlacePage({ user }: { user: User | null }) {
             )}
             {locationStatus && <p className="location-feedback" role="status" aria-live="polite">{locationStatus}</p>}
           </div>
-          <label className="full">Upload cover image<input name="coverImageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => handleCoverImageChange(e, image => setCoverImageOverride({ placeId, image }))} /></label>
-          {coverImage && <img className="cover-image-preview" src={coverImage} alt="Cover image preview" />}
+          <ImagePicker
+            image={coverImage}
+            onChange={image => setCoverImageOverride({ placeId, image })}
+            label="Cover photo"
+          />
         </div>
         <button className="button primary" disabled={loading}>{loading ? 'Saving…' : 'Save changes'}</button>
       </form>
