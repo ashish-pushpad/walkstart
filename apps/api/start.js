@@ -34,7 +34,7 @@ async function start() {
 
   if (userCount === 0) runNode([path.join(__dirname, "dist/prisma/seed.js")])
 
-  const server = spawn(process.execPath, [path.join(__dirname, "dist/src/index.js")], {
+  const server = spawn(process.execPath, [path.join(__dirname, "dist/src/server.js")], {
     cwd: __dirname,
     env: process.env,
     stdio: "inherit",

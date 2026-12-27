@@ -12,9 +12,6 @@ Walkstart is a community-powered hidden-place discovery MVP. It includes a React
 
 ```powershell
 npm install
-npm install --prefix apps/web
-npm install --prefix apps/api
-npm run db:setup
 npm run dev
 ```
 
@@ -22,18 +19,20 @@ npm run dev
 - API: `http://localhost:4000`
 - API health: `http://localhost:4000/api/health`
 
-The local database uses SQLite through Prisma for a zero-configuration demo. The schema is normalized and can be adapted to PostgreSQL by changing the Prisma datasource provider and `DATABASE_URL`.
+The API development command applies pending Prisma migrations before starting. The repository uses npm workspaces. Copy `apps/api/.env.example` to `apps/api/.env` and configure the database, signing secret, and optional Google Maps key. Copy `apps/web/.env.example` to `apps/web/.env` when you need to set a non-default API base URL. The local database uses SQLite through Prisma.
 
 ## Commands
 
-- `npm run dev` — start web and API
-- `npm run build` — build frontend and backend
-- `npm run db:setup` — migrate and seed the database
+- `npm run dev` — start web and API together
+- `npm run dev:web` / `npm run dev:api` — start either app
+- `npm run build` — build the frontend
+- `npm run build:api` — build the backend
+- `npm run build:all` — build both applications
 - `npm run db:migrate --prefix apps/api`
 - `npm run db:seed --prefix apps/api`
 
-## Environment
+`npm run db:setup` seeds demo data; seeding clears existing application records, so use it only with a fresh or disposable database.
 
-Copy `apps/api/.env` if you need to change local values. Production deployments should set `DATABASE_URL`, `JWT_SECRET`, `PORT`, and `WEB_ORIGIN`.
+The backend is organized by routes, controllers, services, validators, middleware, configuration, and database access under `apps/api/src`. The frontend keeps screens in `apps/web/src/pages`, shared UI in `components`, and application concerns in `hooks`, `context`, `services`, `routes`, `types`, and `styles`.
 
 The payment flow is explicitly simulated and does not process real transactions or use a payment provider.
