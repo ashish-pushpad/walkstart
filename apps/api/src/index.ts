@@ -203,7 +203,8 @@ const placeSchema = z.object({
   latitude: z.number().finite().optional().nullable(),
   longitude: z.number().finite().optional().nullable(),
   mapUrl: z.string().trim().url().optional().or(z.literal("")),
-  coverImage: z.string().trim().url().optional().or(z.literal("")),
+  coverImage: z.string().trim().url().optional().or(z.literal(""))
+    .or(z.string().max(2_000_000).regex(/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/)),
 });
 
 app.post("/api/places", auth, async (req: AuthedRequest, res, next) => {

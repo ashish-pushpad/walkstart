@@ -58,6 +58,8 @@ button { cursor: pointer; }
 .place-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 .place-card { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; transition: transform .2s, box-shadow .2s; }
 .place-card:hover { transform: translateY(-3px); box-shadow: 0 14px 35px rgba(0,0,0,.07); }
+.place-card-main { display: block; color: inherit; text-decoration: none; }
+.place-card-main:focus-visible, .place-card > .contributor:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
 .place-image { height: 210px; display: block; position: relative; overflow: hidden; background: var(--soft); }
 .place-image img { width: 100%; height: 100%; object-fit: cover; transition: transform .4s; }
 .place-card:hover .place-image img { transform: scale(1.02); }
@@ -69,7 +71,7 @@ button { cursor: pointer; }
 .love { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
 .place-location { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; margin: 7px 0 12px; }
 .place-description { color: #666; line-height: 1.55; font-size: 13px; height: 61px; overflow: hidden; }
-.contributor { border-top: 1px solid #eee; padding-top: 12px; margin-top: 14px; display: flex; align-items: center; gap: 8px; color: #777; font-size: 11px; }
+.contributor { border-top: 1px solid #eee; padding-top: 12px; margin: 14px 17px 17px; display: flex; align-items: center; gap: 8px; color: #777; font-size: 11px; }
 .mini-avatar { width: 28px; height: 28px; border-radius: 50%; background: #e8e8e8; display: grid; place-items: center; color: #333; font-size: 10px; font-weight: 800; }
 .category-section { border-top: 1px solid var(--line); max-width: none; }
 .category-section > * { max-width: 1132px; margin-left: auto; margin-right: auto; }
@@ -127,6 +129,7 @@ button { cursor: pointer; }
 .place-form { border: 1px solid var(--line); border-radius: 8px; padding: 24px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 24px; }
 .form-grid .full { grid-column: 1/-1; }
+.cover-image-preview { grid-column: 1/-1; max-width: 100%; max-height: 240px; border-radius: 6px; object-fit: cover; }
 .profile-page { max-width: 1180px; margin: auto; padding: 50px 24px 90px; }
 .profile-hero { display: grid; grid-template-columns: 116px 1fr auto; gap: 24px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 34px; }
 .profile-avatar { width: 116px; height: 116px; border-radius: 50%; background: #191919; color: #fff; display: grid; place-items: center; font-size: 36px; font-weight: 800; overflow: hidden; }

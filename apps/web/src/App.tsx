@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Bookmark, Compass, Heart, MapPin, Search, LogOut, Menu, X, Navigation, Camera } from 'lucide-react'
@@ -25,6 +25,31 @@ async function api(path: string, options: RequestInit = {}) {
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Request failed')
   return data
+}
+
+function readCoverImage(file: File): Promise<string> {
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+  if (!allowedTypes.includes(file.type)) return Promise.reject(new Error('Choose a JPG, PNG, WebP, or GIF image'))
+  if (file.size > 1_400_000) return Promise.reject(new Error('Image must be smaller than 1.4 MB'))
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Unable to read image'))
+    reader.onerror = () => reject(reader.error || new Error('Unable to read image'))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function handleCoverImageChange(e: ChangeEvent<HTMLInputElement>, setCoverImage: (image: string) => void) {
+  const input = e.currentTarget
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    setCoverImage(await readCoverImage(file))
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : 'Unable to read image')
+    input.value = ''
+  }
 }
 
 function useAuth() {
@@ -81,16 +106,18 @@ function Header({ user, logout }: { user: User | null; logout: () => void }) {
 function PlaceCard({ place, compact = false }: { place: Place; compact?: boolean }) {
   return (
     <article className={compact ? 'place-card compact' : 'place-card'}>
-      <Link to={`/places/${place.id}`} className="place-image">
-        {place.coverImage ? <img src={place.coverImage} alt={place.name} /> : <div className="image-fallback"><Camera /></div>}
-        <span className="category-pill">{place.category}</span>
+      <Link to={`/places/${place.id}`} className="place-card-main">
+        <div className="place-image">
+          {place.coverImage ? <img src={place.coverImage} alt={place.name} /> : <div className="image-fallback"><Camera /></div>}
+          <span className="category-pill">{place.category}</span>
+        </div>
+        <div className="place-body">
+          <div className="place-title-row"><h3>{place.name}</h3><span className="love"><Heart size={15} /> {place._count?.likes ?? 0}</span></div>
+          <p className="place-location"><MapPin size={14} /> {place.city}</p>
+          {!compact && <p className="place-description">{place.description}</p>}
+        </div>
       </Link>
-      <div className="place-body">
-        <div className="place-title-row"><Link to={`/places/${place.id}`}><h3>{place.name}</h3></Link><span className="love"><Heart size={15} /> {place._count?.likes ?? 0}</span></div>
-        <p className="place-location"><MapPin size={14} /> {place.city}</p>
-        {!compact && <p className="place-description">{place.description}</p>}
-        <Link className="contributor" to={`/users/${place.contributor.id}`}><span className="mini-avatar">{place.contributor.name.slice(0, 1)}</span><span>Shared by <b>{place.contributor.name}</b></span></Link>
-      </div>
+      <Link className="contributor" to={`/users/${place.contributor.id}`}><span className="mini-avatar">{place.contributor.name.slice(0, 1)}</span><span>Shared by <b>{place.contributor.name}</b></span></Link>
     </article>
   )
 }
@@ -235,6 +262,7 @@ function AddPlace({ user }: { user: User | null }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [loading, setLoading] = useState(false)
+  const [coverImage, setCoverImage] = useState('')
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!user) return navigate('/login')
@@ -246,114 +274,10 @@ function AddPlace({ user }: { user: User | null }) {
       category: String(fd.get('category')),
       city: String(fd.get('city')),
       address: String(fd.get('address')),
-      coverImage: String(fd.get('coverImage') || ''),
+      coverImage,
       mapUrl: String(fd.get('mapUrl') || ''),
-      latitude: fd.get('latitude') ? Number(fd.get('latitude')) : null,
-      longitude: fd.get('longitude') ? Number(fd.get('longitude')) : null,
     }
 
-    function EditProfile({ user }: { user: User | null }) {
-      const navigate = useNavigate()
-      const qc = useQueryClient()
-      const [loading, setLoading] = useState(false)
-      async function submit(e: FormEvent<HTMLFormElement>) {
-        e.preventDefault()
-        setLoading(true)
-        const fd = new FormData(e.currentTarget)
-        try {
-          const updated = await api('/users/me', {
-            method: 'PUT',
-            body: JSON.stringify({
-              name: String(fd.get('name')),
-              bio: String(fd.get('bio') || ''),
-              city: String(fd.get('city') || ''),
-              avatar: String(fd.get('avatar') || ''),
-            }),
-          })
-          const nextUser = { ...user, ...updated }
-          localStorage.setItem('walkstart_user', JSON.stringify(nextUser))
-          qc.invalidateQueries({ queryKey: ['profile'] })
-          toast.success('Profile updated')
-          navigate(`/users/${user?.id}`)
-        } catch (error: any) {
-          toast.error(error.message)
-        } finally {
-          setLoading(false)
-        }
-      }
-      if (!user) return <Navigate to="/login" />
-      return (
-        <main className="page-section form-page">
-          <div className="explore-heading"><div><span className="kicker">MY PROFILE</span><h1>Edit profile</h1></div></div>
-          <form className="place-form" onSubmit={submit}>
-            <div className="form-grid">
-              <label>Full name<input name="name" required defaultValue={user.name} /></label>
-              <label>City<input name="city" defaultValue={user.city || ''} /></label>
-              <label>Profile photo URL<input name="avatar" type="url" defaultValue={user.avatar || ''} /></label>
-              <label className="full">Short bio<textarea name="bio" rows={4} defaultValue={user.bio || ''} /></label>
-            </div>
-            <button className="button primary" disabled={loading}>{loading ? 'Saving…' : 'Save profile'}</button>
-          </form>
-        </main>
-      )
-    }
-
-    function EditPlace({ user }: { user: User | null }) {
-      const { id } = useParams()
-      const navigate = useNavigate()
-      const qc = useQueryClient()
-      const [loading, setLoading] = useState(false)
-      const { data: place, isLoading } = useQuery({ queryKey: ['place', id], queryFn: () => api(`/places/${id}`), enabled: !!id })
-      if (!user) return <Navigate to="/login" />
-      if (isLoading) return <main className="page-section"><div className="detail-skeleton" /></main>
-      if (!place) return <Navigate to="/explore" />
-      if (place.contributor.id !== user.id) return <Navigate to={`/places/${id}`} />
-
-      async function save(e: FormEvent<HTMLFormElement>) {
-        e.preventDefault()
-        setLoading(true)
-        const fd = new FormData(e.currentTarget)
-        try {
-          await api(`/places/${id}`, {
-            method: 'PUT',
-            body: JSON.stringify({
-              name: String(fd.get('name')),
-              description: String(fd.get('description')),
-              category: String(fd.get('category')),
-              city: String(fd.get('city')),
-              address: String(fd.get('address')),
-              coverImage: String(fd.get('coverImage') || ''),
-              mapUrl: String(fd.get('mapUrl') || ''),
-            }),
-          })
-          qc.invalidateQueries({ queryKey: ['place', id] })
-          qc.invalidateQueries({ queryKey: ['places'] })
-          toast.success('Place updated')
-          navigate(`/places/${id}`)
-        } catch (error: any) {
-          toast.error(error.message)
-        } finally {
-          setLoading(false)
-        }
-      }
-      return (
-        <main className="page-section form-page">
-          <div className="explore-heading"><div><span className="kicker">MY CONTRIBUTION</span><h1>Edit place</h1></div></div>
-          <form className="place-form" onSubmit={save}>
-            <div className="form-grid">
-              <label>Place name<input name="name" required defaultValue={place.name} /></label>
-              <label>Category<select name="category" required defaultValue={place.category}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
-              <label>City<input name="city" required defaultValue={place.city} /></label>
-              <label>Address or area<input name="address" required defaultValue={place.address} /></label>
-              <label className="full">Description<textarea name="description" required minLength={10} rows={5} defaultValue={place.description} /></label>
-              <label>Cover image URL<input name="coverImage" type="url" defaultValue={place.coverImage || ''} /></label>
-              <label>Maps link<input name="mapUrl" type="url" defaultValue={place.mapUrl || ''} /></label>
-            </div>
-            <button className="button primary" disabled={loading}>{loading ? 'Saving…' : 'Save changes'}</button>
-          </form>
-        </main>
-      )
-    }
     try {
       const place = await api('/places', { method: 'POST', body: JSON.stringify(body) })
       qc.invalidateQueries({ queryKey: ['places'] })
@@ -373,12 +297,118 @@ function AddPlace({ user }: { user: User | null }) {
           <label>City<input name="city" required placeholder="City" /></label>
           <label>Address or area<input name="address" required placeholder="Street, neighbourhood or landmark" /></label>
           <label className="full">Description<textarea name="description" required minLength={10} rows={5} placeholder="What makes this place special?" /></label>
-          <label>Cover image URL<input name="coverImage" type="url" placeholder="https://…" /></label>
+          <label>Upload cover image<input name="coverImageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => handleCoverImageChange(e, setCoverImage)} /></label>
           <label>Maps link<input name="mapUrl" type="url" placeholder="https://maps.google.com/…" /></label>
-          <label>Latitude<input name="latitude" type="number" step="any" placeholder="Optional" /></label>
-          <label>Longitude<input name="longitude" type="number" step="any" placeholder="Optional" /></label>
+          {coverImage && <img className="cover-image-preview" src={coverImage} alt="Cover image preview" />}
         </div>
         <button className="button primary" disabled={loading}>{loading ? 'Publishing…' : 'Publish place'} <ArrowRight size={16} /></button>
+      </form>
+    </main>
+  )
+}
+
+function EditProfile({ user }: { user: User | null }) {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const [loading, setLoading] = useState(false)
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setLoading(true)
+    const fd = new FormData(e.currentTarget)
+    try {
+      const updated = await api('/users/me', {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: String(fd.get('name')),
+          bio: String(fd.get('bio') || ''),
+          city: String(fd.get('city') || ''),
+          avatar: String(fd.get('avatar') || ''),
+        }),
+      })
+      const nextUser = { ...user, ...updated }
+      localStorage.setItem('walkstart_user', JSON.stringify(nextUser))
+      qc.invalidateQueries({ queryKey: ['profile'] })
+      toast.success('Profile updated')
+      navigate(`/users/${user?.id}`)
+    } catch (error: any) {
+      toast.error(error.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+  if (!user) return <Navigate to="/login" />
+  return (
+    <main className="page-section form-page">
+      <div className="explore-heading"><div><span className="kicker">MY PROFILE</span><h1>Edit profile</h1></div></div>
+      <form className="place-form" onSubmit={submit}>
+        <div className="form-grid">
+          <label>Full name<input name="name" required defaultValue={user.name} /></label>
+          <label>City<input name="city" defaultValue={user.city || ''} /></label>
+          <label>Profile photo URL<input name="avatar" type="url" defaultValue={user.avatar || ''} /></label>
+          <label className="full">Short bio<textarea name="bio" rows={4} defaultValue={user.bio || ''} /></label>
+        </div>
+        <button className="button primary" disabled={loading}>{loading ? 'Saving…' : 'Save profile'}</button>
+      </form>
+    </main>
+  )
+}
+
+function EditPlace({ user }: { user: User | null }) {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const [loading, setLoading] = useState(false)
+  const [coverImageOverride, setCoverImageOverride] = useState<{ placeId: string; image: string } | null>(null)
+  const { data: place, isLoading } = useQuery({ queryKey: ['place', id], queryFn: () => api(`/places/${id}`), enabled: !!id })
+  const coverImage = coverImageOverride?.placeId === place?.id ? coverImageOverride?.image || '' : place?.coverImage || ''
+  if (!user) return <Navigate to="/login" />
+  if (isLoading) return <main className="page-section"><div className="detail-skeleton" /></main>
+  if (!place) return <Navigate to="/explore" />
+  if (place.contributor.id !== user.id) return <Navigate to={`/places/${id}`} />
+  const placeId = place.id
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setLoading(true)
+    const fd = new FormData(e.currentTarget)
+    try {
+      await api(`/places/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: String(fd.get('name')),
+          description: String(fd.get('description')),
+          category: String(fd.get('category')),
+          city: String(fd.get('city')),
+          address: String(fd.get('address')),
+          coverImage,
+          mapUrl: String(fd.get('mapUrl') || ''),
+        }),
+      })
+      qc.invalidateQueries({ queryKey: ['place', id] })
+      qc.invalidateQueries({ queryKey: ['places'] })
+      toast.success('Place updated')
+      navigate(`/places/${id}`)
+    } catch (error: any) {
+      toast.error(error.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+  return (
+    <main className="page-section form-page">
+      <div className="explore-heading"><div><span className="kicker">MY CONTRIBUTION</span><h1>Edit place</h1></div></div>
+      <form className="place-form" onSubmit={save}>
+        <div className="form-grid">
+          <label>Place name<input name="name" required defaultValue={place.name} /></label>
+          <label>Category<select name="category" required defaultValue={place.category}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
+          <label>City<input name="city" required defaultValue={place.city} /></label>
+          <label>Address or area<input name="address" required defaultValue={place.address} /></label>
+          <label className="full">Description<textarea name="description" required minLength={10} rows={5} defaultValue={place.description} /></label>
+          <label>Upload cover image<input name="coverImageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => handleCoverImageChange(e, image => setCoverImageOverride({ placeId, image }))} /></label>
+          <label>Maps link<input name="mapUrl" type="url" defaultValue={place.mapUrl || ''} /></label>
+          {coverImage && <img className="cover-image-preview" src={coverImage} alt="Cover image preview" />}
+        </div>
+        <button className="button primary" disabled={loading}>{loading ? 'Saving…' : 'Save changes'}</button>
       </form>
     </main>
   )
