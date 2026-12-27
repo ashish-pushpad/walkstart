@@ -1,4 +1,4 @@
-import { AlertTriangle, Loader2, MapPin, Navigation, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, Loader2, MapPin, Navigation, RefreshCw, Search, X } from 'lucide-react'
 import type { DetectedLocation, LocationStatus, ResolvedArea } from '../../types'
 
 type LocationStatusPanelProps = {
@@ -13,6 +13,7 @@ type LocationStatusPanelProps = {
   manualCityActive: boolean
   onEnableOrRetry: () => void
   onFocusCitySearch: () => void
+  onDismiss?: () => void
 }
 
 export function LocationStatusPanel({
@@ -27,6 +28,7 @@ export function LocationStatusPanel({
   manualCityActive,
   onEnableOrRetry,
   onFocusCitySearch,
+  onDismiss,
 }: LocationStatusPanelProps) {
   if (manualCityActive) {
     return (
@@ -59,6 +61,16 @@ export function LocationStatusPanel({
   if (status === 'prompt' || status === 'idle') {
     return (
       <div className="location-panel prompt" role="region" aria-label="Enable location">
+        {onDismiss && (
+          <button
+            type="button"
+            className="location-panel-close"
+            onClick={onDismiss}
+            aria-label="Dismiss location prompt"
+          >
+            <X size={16} />
+          </button>
+        )}
         <div className="location-panel-body">
           <Navigation size={17} />
           <div>
@@ -81,6 +93,16 @@ export function LocationStatusPanel({
   if (status === 'denied') {
     return (
       <div className="location-panel denied" role="alert">
+        {onDismiss && (
+          <button
+            type="button"
+            className="location-panel-close"
+            onClick={onDismiss}
+            aria-label="Dismiss location notice"
+          >
+            <X size={16} />
+          </button>
+        )}
         <div className="location-panel-body">
           <AlertTriangle size={17} />
           <div>
@@ -111,6 +133,16 @@ export function LocationStatusPanel({
   if (status === 'unavailable' || status === 'timeout' || status === 'unsupported') {
     return (
       <div className="location-panel unavailable" role="alert">
+        {onDismiss && (
+          <button
+            type="button"
+            className="location-panel-close"
+            onClick={onDismiss}
+            aria-label="Dismiss location notice"
+          >
+            <X size={16} />
+          </button>
+        )}
         <div className="location-panel-body">
           <AlertTriangle size={17} />
           <div>

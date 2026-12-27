@@ -2,7 +2,11 @@ import type { RequestHandler } from "express";
 import { authenticatedUserId } from "../middleware/auth";
 import { asyncHandler } from "../utils/asyncHandler";
 import { updateProfileSchema } from "../validators/userValidators";
-import { getPublicProfile, listUserBadges, listUserPlaces, updateProfile } from "../services/userService";
+import { getCommunityHub, getPublicProfile, listUserBadges, listUserPlaces, updateProfile } from "../services/userService";
+
+export const community: RequestHandler = asyncHandler(async (_req, res) => {
+  res.json(await getCommunityHub());
+});
 
 export const profile: RequestHandler = asyncHandler(async (req, res) => {
   res.json(await getPublicProfile(String(req.params.id)));

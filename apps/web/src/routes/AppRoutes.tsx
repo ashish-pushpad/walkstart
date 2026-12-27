@@ -24,7 +24,7 @@ export function AppRoutes({ auth }: { auth: AuthState }) {
       <Header user={auth.user} logout={auth.logout} />
       <Routes>
         <Route path="/" element={<HomePage user={auth.user} locationState={locationState} />} />
-        <Route path="/explore" element={<ExplorePage user={auth.user} />} />
+        <Route path="/explore" element={<ExplorePage user={auth.user} locationState={locationState} />} />
         <Route path="/places/:id" element={<PlaceDetailsPage user={auth.user} />} />
         <Route path="/login" element={auth.user ? <Navigate to="/explore" /> : <AuthPage mode="login" login={auth.login} />} />
         <Route path="/register" element={auth.user ? <Navigate to="/explore" /> : <AuthPage mode="register" login={auth.login} />} />

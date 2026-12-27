@@ -1,15 +1,137 @@
-import { useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, MapPin, Plus, Search } from 'lucide-react'
+import {
+  ArrowRight,
+  Award,
+  Camera,
+  CheckCircle2,
+  Compass,
+  Flame,
+  Heart,
+  MapPin,
+  Plus,
+  Sparkles,
+  Trophy,
+} from 'lucide-react'
 import { api } from '../services/api/client'
-import { categories } from '../constants/categories'
-import { PlaceCard } from '../components/places/PlaceCard'
-import { EmptyState } from '../components/common/EmptyState'
-import { SkeletonGrid } from '../components/common/SkeletonGrid'
 import { LocationStatusPanel } from '../components/location/LocationStatusPanel'
 import type { LocationState } from '../hooks/useCurrentLocation'
 import type { Place, ResolvedArea, User } from '../types'
+
+type CommunityBadge = {
+  id: string
+  name: string
+  description: string
+  icon: string
+  type: string
+}
+
+type CommunityExplorer = {
+  id: string
+  name: string
+  avatar: string | null
+  city: string
+  placeCount: number
+  communityLove: number
+  badgeCount: number
+  badges: CommunityBadge[]
+}
+
+type CommunityPopularPlace = {
+  id: string
+  name: string
+  city: string
+  category: string
+  coverImage: string | null
+  likes: number
+  contributor: { id: string; name: string; avatar: string | null }
+}
+
+type CommunityActivityItem =
+  | {
+      id: string
+      kind: 'place'
+      createdAt: string
+      actor: { id: string; name: string; avatar: string | null }
+      place: { id: string; name: string; city: string; category: string; coverImage: string | null; likes: number }
+    }
+  | {
+      id: string
+      kind: 'badge'
+      createdAt: string
+      actor: { id: string; name: string; avatar: string | null }
+      badge: CommunityBadge
+    }
+
+type CommunityHubData = {
+  explorers: CommunityExplorer[]
+  leaderboard: CommunityExplorer[]
+  popularContributions: CommunityPopularPlace[]
+  activity: CommunityActivityItem[]
+}
+
+type UserProfileData = {
+  id: string
+  name: string
+  avatar?: string | null
+  city?: string
+  placeCount: number
+  communityLove: number
+  badges: Array<{ id: string; awardedAt: string; badge: CommunityBadge }>
+  places: Place[]
+}
+
+const CONTRIBUTION_MILESTONES = [1, 5, 10, 25, 50]
+
+const DAILY_CHALLENGES = [
+  {
+    title: 'Share one hidden gem nearby',
+    description: 'Spot a quiet café, street corner, or viewpoint worth walking to? Add it for local explorers.',
+    ctaLabel: 'Share a place',
+    to: '/add',
+    requiresAuth: true,
+  },
+  {
+    title: 'Explore a new neighbourhood',
+    description: 'Pick a city or area in Explore and bookmark a community recommendation for your next walk.',
+    ctaLabel: 'Open Explore',
+    to: '/explore',
+    requiresAuth: false,
+  },
+  {
+    title: 'Support a local explorer',
+    description: 'Check out community picks and leave a like on a place shared by someone in your city.',
+    ctaLabel: 'Browse community picks',
+    to: '/explore?sort=loved',
+    requiresAuth: false,
+  },
+] as const
+
+function getGreeting(hour: number) {
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Good evening'
+}
+
+function formatRelativeTime(isoDate: string, nowTs: number) {
+  const diffMs = nowTs - new Date(isoDate).getTime()
+  const mins = Math.max(1, Math.floor(diffMs / 60_000))
+  if (mins < 60) return `${mins}m ago`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  return `${days}d ago`
+}
+
+function isSameLocalDay(isoDate: string, now: Date) {
+  const d = new Date(isoDate)
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  )
+}
 
 export function HomePage({ user, locationState }: {
   user: User | null
@@ -25,17 +147,10 @@ export function HomePage({ user, locationState }: {
     requestLocation,
   } = locationState
 
-  const [city, setCity] = useState('')
-  const [radiusKm, setRadiusKm] = useState(25)
-  const [search, setSearch] = useState('')
-  const cityInputRef = useRef<HTMLInputElement>(null)
-  const navigate = useNavigate()
+  const [showLocationCard, setShowLocationCard] = useState(false)
+  const [now] = useState(() => new Date())
 
-  const trimmedCity = city.trim()
-  // Fallback hierarchy: 1. live GPS, 2. last known session GPS, 3. manually selected city, 4. default feed
-  const usingNearby = !!coordinates && !trimmedCity
-
-  // Resolve detected GPS into city/state for display only; fails gracefully without blocking nearby discovery
+  // Reverse-geocode GPS for welcoming city badge only when signed in
   const { data: resolvedArea = null } = useQuery<ResolvedArea | null>({
     queryKey: ['reverse-geocode-area', coordinates?.latitude?.toFixed(3), coordinates?.longitude?.toFixed(3), user?.id],
     queryFn: async () => {
@@ -48,47 +163,77 @@ export function HomePage({ user, locationState }: {
         return null
       }
     },
-    enabled: !!user && usingNearby && !!coordinates,
+    enabled: !!user && !!coordinates,
     staleTime: 10 * 60_000,
     retry: false,
   })
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['places', 'landing', usingNearby ? coordinates?.latitude : null, usingNearby ? coordinates?.longitude : null, usingNearby ? radiusKm : null, trimmedCity],
-    queryFn: () => usingNearby
-      ? api('/places/nearby', {
-          method: 'POST',
-          body: JSON.stringify({
-            latitude: coordinates!.latitude,
-            longitude: coordinates!.longitude,
-            radius: radiusKm * 1000,
-            page: 1,
-            limit: 6,
-          }),
-        })
-      : api(`/places?limit=6${trimmedCity ? `&city=${encodeURIComponent(trimmedCity)}` : ''}`),
-    enabled: !locationLoading,
+  const { data: hub, isLoading: hubLoading } = useQuery<CommunityHubData>({
+    queryKey: ['community-hub'],
+    queryFn: () => api('/users/community'),
+    staleTime: 60_000,
   })
 
-  const places: Place[] = data?.items || []
-  const areaHeading = resolvedArea?.city ? resolvedArea.city.toUpperCase() : null
+  const { data: journey } = useQuery<UserProfileData>({
+    queryKey: ['profile', user?.id],
+    queryFn: () => api(`/users/${user!.id}`),
+    enabled: !!user?.id,
+    staleTime: 60_000,
+  })
 
-  function focusCitySearch() {
-    cityInputRef.current?.focus()
-    cityInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }
+  const greeting = getGreeting(now.getHours())
+  const firstName = user?.name?.split(' ')[0] || 'Explorer'
+  const cityLabel = resolvedArea?.city || user?.city || (coordinates ? 'Location detected' : 'Choose city in Explore')
+
+  const dayOfYear = Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 86_400_000)
+  const challenge = DAILY_CHALLENGES[dayOfYear % DAILY_CHALLENGES.length]
+  const contributedToday = Boolean(
+    journey?.places?.some(place => isSameLocalDay(place.createdAt, now))
+  )
+
+  const placeCount = journey?.placeCount ?? 0
+  const nextMilestone = CONTRIBUTION_MILESTONES.find(m => m > placeCount) ?? 50
+  const prevMilestone = [...CONTRIBUTION_MILESTONES].reverse().find(m => m <= placeCount) ?? 0
+  const progressPct = placeCount >= 50
+    ? 100
+    : Math.round(((placeCount - prevMilestone) / (nextMilestone - prevMilestone)) * 100)
+
+  const explorers = hub?.explorers || []
+  const leaderboard = hub?.leaderboard || []
+  const popularContributions = hub?.popularContributions || []
+  const activity = hub?.activity || []
 
   return (
-    <main>
-      <section className="hero-section">
-        <div className="hero-copy">
-          <div className="eyebrow"><span /> COMMUNITY DISCOVERIES</div>
-          <h1>Discover the city<br /><em>like a local.</em></h1>
-          <p>Find hidden gems, local favourites and places worth the walk — shared by people who know them best.</p>
-          <form className="hero-search" onSubmit={e => { e.preventDefault(); navigate(`/explore?search=${encodeURIComponent(search)}`) }}>
-            <Search size={19} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search a place, city or neighbourhood" /><button className="button primary">Explore</button>
-          </form>
+    <main className="hub-page">
+      {/* 1. Welcome Header */}
+      <section className="hub-welcome">
+        <div className="hub-welcome-top">
+          <div className="hub-welcome-copy">
+            <span className="hub-kicker">COMMUNITY HUB</span>
+            <h1>{greeting}, {firstName}</h1>
+            <button
+              type="button"
+              className={`hub-city-chip ${coordinates ? 'live' : ''}`}
+              onClick={() => setShowLocationCard(open => !open)}
+            >
+              <MapPin size={13} />
+              <span>{locationLoading ? 'Checking location…' : cityLabel}</span>
+            </button>
+          </div>
+          <Link
+            to={user ? `/users/${user.id}` : '/login'}
+            className="hub-avatar"
+            aria-label={user ? 'Open your profile' : 'Sign in'}
+          >
+            {user?.avatar ? (
+              <img src={user.avatar} alt={user.name} />
+            ) : (
+              <span>{user ? user.name.slice(0, 1).toUpperCase() : 'W'}</span>
+            )}
+          </Link>
+        </div>
 
+        {showLocationCard && (
           <LocationStatusPanel
             status={status}
             coordinates={coordinates}
@@ -97,104 +242,273 @@ export function HomePage({ user, locationState }: {
             locationError={locationError}
             usingLastKnown={usingLastKnown}
             isLowAccuracy={isLowAccuracy}
-            radiusKm={radiusKm}
-            manualCityActive={!!trimmedCity}
+            radiusKm={25}
+            manualCityActive={false}
             onEnableOrRetry={() => requestLocation(true)}
-            onFocusCitySearch={focusCitySearch}
+            onFocusCitySearch={() => setShowLocationCard(false)}
+            onDismiss={() => setShowLocationCard(false)}
           />
-
-          <div className="home-discovery-controls">
-            <label className="home-city-fallback">
-              Explore by city
-              <input
-                ref={cityInputRef}
-                value={city}
-                onChange={event => setCity(event.target.value)}
-                placeholder={coordinates ? 'Try another city (e.g. Bhopal)' : 'Enter a city'}
-                aria-label="Explore recommendations by city"
-              />
-            </label>
-            {usingNearby && (
-              <label className="home-radius-select">
-                Radius
-                <select value={radiusKm} onChange={event => setRadiusKm(Number(event.target.value))} aria-label="Nearby search radius">
-                  <option value={5}>5 km</option>
-                  <option value={10}>10 km</option>
-                  <option value={25}>25 km</option>
-                  <option value={50}>50 km</option>
-                  <option value={100}>100 km</option>
-                </select>
-              </label>
-            )}
-            {trimmedCity && coordinates && (
-              <button type="button" className="button secondary small" onClick={() => setCity('')}>
-                Back to nearby
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="hero-visual">
-          <div className="hero-photo"><img src="https://images.unsplash.com/photo-1494526585095-c41746248156?auto=format&fit=crop&w=1000&q=85" alt="A charming local street" /><div className="floating-card"><span className="mini-avatar">M</span><div><b>Shared by a local</b><small>Community recommended</small></div></div></div>
-        </div>
+        )}
       </section>
-      <section className="section">
-        <div className="section-heading">
-          <div>
-            <span className="kicker">
-              {usingNearby
-                ? areaHeading ? `NEAR ${areaHeading}` : 'NEAR YOUR CURRENT LOCATION'
-                : trimmedCity
-                  ? `DISCOVER IN ${trimmedCity.toUpperCase()}`
-                  : 'EXPLORE THE GOOD STUFF'}
+
+      {/* 2. Daily Discovery Challenge */}
+      <section className="hub-challenge">
+        <div className="hub-challenge-head">
+          <span className="hub-challenge-pill">
+            <Sparkles size={13} /> Daily challenge
+          </span>
+          {contributedToday && (
+            <span className="hub-challenge-done">
+              <CheckCircle2 size={14} /> Shared today
             </span>
-            <h2>
-              {usingNearby
-                ? resolvedArea?.city ? `Nearby in ${resolvedArea.city}` : 'Nearby recommendations'
-                : trimmedCity
-                  ? `Places in ${trimmedCity}`
-                  : 'Community hidden gems'}
-            </h2>
-          </div>
-          <Link className="text-link arrow" to={trimmedCity ? `/explore?city=${encodeURIComponent(trimmedCity)}` : '/explore'}>
-            View all places <ArrowRight size={16} />
+          )}
+        </div>
+        <h2>{challenge.title}</h2>
+        <p>{challenge.description}</p>
+        <div className="hub-challenge-actions">
+          <Link
+            className="hub-challenge-btn"
+            to={challenge.requiresAuth && !user ? '/login' : challenge.to}
+          >
+            {challenge.ctaLabel} <ArrowRight size={15} />
+          </Link>
+          <Link className="hub-challenge-secondary" to="/explore">
+            Explore places
           </Link>
         </div>
-        {locationLoading || isLoading
-          ? <SkeletonGrid />
-          : isError
-            ? <div className="location-error" role="alert"><p>{error instanceof Error ? error.message : 'Unable to load recommendations.'}</p><button type="button" className="button secondary small" onClick={() => refetch()}>Try again</button></div>
-            : places.length
-              ? <div className="place-grid">{places.map(p => <PlaceCard key={p.id} place={p} user={user} />)}</div>
-              : (
-                <div className="nearby-empty-wrap">
-                  <EmptyState
-                    icon={<MapPin />}
-                    title={usingNearby ? `No Walkstart spots within ${radiusKm} km yet` : 'No places found'}
-                    text={
-                      usingNearby
-                        ? 'Try expanding the search radius, exploring another city, or sharing a local gem you know here.'
-                        : trimmedCity
-                          ? `There are no recommendations for ${trimmedCity} yet.`
-                          : 'Enter a city above or explore all places.'
-                    }
-                  />
-                  <div className="nearby-empty-actions">
-                    {usingNearby && radiusKm < 100 && (
-                      <button type="button" className="button secondary small" onClick={() => setRadiusKm(100)}>
-                        Expand to 100 km
-                      </button>
-                    )}
-                    <Link className="button primary small" to={user ? '/add' : '/login'}>
-                      <Plus size={15} /> Share a hidden gem
-                    </Link>
-                  </div>
+      </section>
+
+      {/* 3. Your Walkstart Journey */}
+      <section className="hub-section">
+        <div className="hub-sec-head">
+          <div>
+            <span className="hub-kicker">PERSONAL PROGRESS</span>
+            <h2>Your Walkstart journey</h2>
+          </div>
+          {user && (
+            <Link className="hub-link" to={`/users/${user.id}`}>
+              Profile <ArrowRight size={14} />
+            </Link>
+          )}
+        </div>
+
+        {user ? (
+          <div className="hub-journey-card">
+            <div className="hub-journey-stats">
+              <div>
+                <strong>{journey?.placeCount ?? 0}</strong>
+                <span>Places shared</span>
+              </div>
+              <div>
+                <strong>{journey?.communityLove ?? 0}</strong>
+                <span>Likes received</span>
+              </div>
+              <div>
+                <strong>{journey?.badges?.length ?? 0}</strong>
+                <span>Badges earned</span>
+              </div>
+            </div>
+
+            <div className="hub-progress-block">
+              <div className="hub-progress-labels">
+                <span>
+                  {placeCount >= 50
+                    ? 'City Collector milestone reached'
+                    : `Next Explorer milestone: ${nextMilestone} ${nextMilestone === 1 ? 'place' : 'places'}`}
+                </span>
+                <b>{placeCount} / {nextMilestone}</b>
+              </div>
+              <div className="hub-progress-track" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
+                <div className="hub-progress-fill" style={{ width: `${progressPct}%` }} />
+              </div>
+            </div>
+
+            {journey?.badges && journey.badges.length > 0 && (
+              <div className="hub-badge-pills">
+                {journey.badges.map(item => (
+                  <span key={item.id} className="hub-badge-pill">
+                    {item.badge.type === 'COMMUNITY_LOVE' ? <Heart size={12} /> : <Compass size={12} />}
+                    {item.badge.name}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="hub-journey-cta">
+              <Link className="button primary small" to="/add">
+                <Plus size={15} /> Add a recommendation
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="hub-signin-card">
+            <div>
+              <strong>Track your discoveries &amp; unlock badges</strong>
+              <p>Sign in to see your shared places, likes received, and progress toward Explorer milestones.</p>
+            </div>
+            <div className="hub-signin-actions">
+              <Link className="button primary small" to="/login">Log in</Link>
+              <Link className="button secondary small" to="/register">Join Walkstart</Link>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 4. Top Local Explorers */}
+      <section className="hub-section">
+        <div className="hub-sec-head">
+          <div>
+            <span className="hub-kicker">COMMUNITY VOICES</span>
+            <h2>Top local explorers</h2>
+          </div>
+          <Link className="hub-link" to="/explore">
+            Find spots <ArrowRight size={14} />
+          </Link>
+        </div>
+
+        {hubLoading ? (
+          <div className="hub-explorers-rail">
+            {[1, 2, 3].map(i => <div key={i} className="hub-skel-explorer" />)}
+          </div>
+        ) : explorers.length > 0 ? (
+          <div className="hub-explorers-rail">
+            {explorers.map(explorer => (
+              <Link key={explorer.id} to={`/users/${explorer.id}`} className="hub-explorer-card">
+                <div className="hub-explorer-avatar">
+                  {explorer.avatar ? <img src={explorer.avatar} alt={explorer.name} /> : explorer.name.slice(0, 1).toUpperCase()}
                 </div>
-              )}
+                <strong>{explorer.name}</strong>
+                <small className="hub-explorer-city">
+                  <MapPin size={11} /> {explorer.city || 'Local explorer'}
+                </small>
+                <div className="hub-explorer-counts">
+                  <span>{explorer.placeCount} {explorer.placeCount === 1 ? 'place' : 'places'}</span>
+                  <span>·</span>
+                  <span>{explorer.communityLove} {explorer.communityLove === 1 ? 'like' : 'likes'}</span>
+                </div>
+                {explorer.badges[0] && (
+                  <span className="hub-explorer-badge">
+                    <Award size={11} /> {explorer.badges[0].name}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="hub-empty-text">No explorer contributions yet. Share the first place to appear here.</p>
+        )}
       </section>
-      <section className="category-section section">
-        <div className="section-heading"><div><span className="kicker">BROWSE BY MOOD</span><h2>What are you looking for?</h2></div></div>
-        <div className="category-grid">{categories.slice(0, 8).map((c, i) => <Link key={c} to={`/explore?category=${encodeURIComponent(c)}`} className="category-card"><span>{['☕','🍜','🌿','🌳','◉','◇','✦','◆'][i]}</span><b>{c}</b><ArrowRight size={16} /></Link>)}</div>
+
+      {/* 5. Community Leaderboard */}
+      {leaderboard.length > 0 && (
+        <section className="hub-section">
+          <div className="hub-sec-head">
+            <div>
+              <span className="hub-kicker">MOST ACTIVE CONTRIBUTORS</span>
+              <h2>Community leaderboard</h2>
+            </div>
+            <Trophy size={18} className="hub-trophy-icon" />
+          </div>
+
+          <div className="hub-leaderboard-card">
+            {leaderboard.slice(0, 5).map((member, index) => (
+              <Link key={member.id} to={`/users/${member.id}`} className="hub-leader-row">
+                <span className={`hub-rank ${index < 3 ? `top-${index + 1}` : ''}`}>{index + 1}</span>
+                <span className="hub-leader-avatar">
+                  {member.avatar ? <img src={member.avatar} alt={member.name} /> : member.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="hub-leader-info">
+                  <b>{member.name}</b>
+                  <small>{member.city || 'Walkstart community'} · {member.badgeCount} {member.badgeCount === 1 ? 'badge' : 'badges'}</small>
+                </span>
+                <span className="hub-leader-metrics">
+                  <b>{member.placeCount} {member.placeCount === 1 ? 'place' : 'places'}</b>
+                  <small>{member.communityLove} {member.communityLove === 1 ? 'like' : 'likes'}</small>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 6. Community Activity & Popular Contributions */}
+      <section className="hub-section">
+        <div className="hub-sec-head">
+          <div>
+            <span className="hub-kicker">LIVE FROM THE COMMUNITY</span>
+            <h2>Recent community activity</h2>
+          </div>
+        </div>
+
+        {popularContributions.length > 0 && (
+          <div className="hub-popular-strip">
+            {popularContributions.map(item => (
+              <Link key={item.id} to={`/places/${item.id}`} className="hub-popular-chip">
+                <span className="hub-popular-thumb">
+                  {item.coverImage ? <img src={item.coverImage} alt={item.name} loading="lazy" /> : <Camera size={14} />}
+                </span>
+                <span className="hub-popular-meta">
+                  <b>{item.name}</b>
+                  <small>{item.city} · <Flame size={11} /> {item.likes} {item.likes === 1 ? 'like' : 'likes'}</small>
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {hubLoading ? (
+          <div className="hub-activity-card">
+            {[1, 2, 3].map(i => <div key={i} className="hub-skel-row" />)}
+          </div>
+        ) : activity.length > 0 ? (
+          <div className="hub-activity-card">
+            {activity.map(item => (
+              item.kind === 'place' ? (
+                <Link key={item.id} to={`/places/${item.place.id}`} className="hub-activity-row">
+                  <span className="hub-activity-avatar">
+                    {item.actor.avatar ? <img src={item.actor.avatar} alt={item.actor.name} /> : item.actor.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="hub-activity-copy">
+                    <p>
+                      <b>{item.actor.name}</b> shared <b>{item.place.name}</b> in {item.place.city}
+                    </p>
+                    <small>{formatRelativeTime(item.createdAt, now.getTime())} · {item.place.category}</small>
+                  </div>
+                  <span className="hub-activity-thumb">
+                    {item.place.coverImage ? <img src={item.place.coverImage} alt="" loading="lazy" /> : <MapPin size={15} />}
+                  </span>
+                </Link>
+              ) : (
+                <Link key={item.id} to={`/users/${item.actor.id}`} className="hub-activity-row">
+                  <span className="hub-activity-avatar">
+                    {item.actor.avatar ? <img src={item.actor.avatar} alt={item.actor.name} /> : item.actor.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="hub-activity-copy">
+                    <p>
+                      <b>{item.actor.name}</b> earned the <b>{item.badge.name}</b> badge
+                    </p>
+                    <small>{formatRelativeTime(item.createdAt, now.getTime())} · {item.badge.description}</small>
+                  </div>
+                  <span className="hub-activity-badge-icon">
+                    {item.badge.type === 'COMMUNITY_LOVE' ? <Heart size={15} /> : <Award size={15} />}
+                  </span>
+                </Link>
+              )
+            ))}
+          </div>
+        ) : (
+          <p className="hub-empty-text">Recent community activity will appear here as places and badges are earned.</p>
+        )}
       </section>
+
+      {/* Discovery Switch CTA */}
+      <Link to="/explore" className="hub-explore-banner">
+        <div>
+          <strong>Ready to explore places around you?</strong>
+          <small>Search nearby hidden gems, categories, and trending picks</small>
+        </div>
+        <span className="hub-explore-banner-arrow"><ArrowRight size={18} /></span>
+      </Link>
     </main>
   )
 }
