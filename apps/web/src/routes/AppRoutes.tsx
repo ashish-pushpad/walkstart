@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Header } from '../components/layout/Header'
+import { MobileBottomNavigation } from '../components/navigation/MobileBottomNavigation'
 import { ProtectedRoute } from '../components/navigation/ProtectedRoute'
 import { AddPlacePage } from '../pages/AddPlacePage'
 import { AuthPage } from '../pages/AuthPage'
@@ -35,6 +36,7 @@ export function AppRoutes({ auth }: { auth: AuthState }) {
         <Route path="/users/:id" element={<ProfilePage user={auth.user} />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
+      <MobileBottomNavigation user={auth.user} />
     </>
   )
 }
