@@ -1,0 +1,36 @@
+# Dependencies (root and nested folders)
+node_modules/
+**/node_modules/
+.pnpm-store/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+build/
+**/dist/
+**/build/
+*.tsbuildinfo
+*.tgz
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Tool caches
+.npm/
+.eslintcache
+
+# OS clutter
+.DS_Store
+Thumbs.db

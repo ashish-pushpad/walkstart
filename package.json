@@ -1,0 +1,12 @@
+{
+  "name": "walkstart",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently \"npm run dev --prefix apps/api\" \"npm run dev --prefix apps/web\"",
+    "build": "npm run build --prefix apps/api && npm run build --prefix apps/web",
+    "db:setup": "npm run db:migrate --prefix apps/api && npm run db:seed --prefix apps/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

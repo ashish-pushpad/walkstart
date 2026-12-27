@@ -1,0 +1,121 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String       @id @default(cuid())
+  name         String
+  email        String       @unique
+  passwordHash String
+  avatar       String?
+  bio          String       @default("")
+  city         String       @default("")
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  places       Place[]
+  likes        Like[]
+  saves        SavedPlace[]
+  nextTrip     NextTrip[]
+  badges       UserBadge[]
+  payments     Payment[]
+}
+
+model Place {
+  id            String       @id @default(cuid())
+  name          String
+  description   String
+  category      String
+  city          String
+  address       String
+  latitude      Float?
+  longitude     Float?
+  mapUrl        String?
+  coverImage    String?
+  contributorId String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  contributor   User         @relation(fields: [contributorId], references: [id], onDelete: Cascade)
+  likes         Like[]
+  saves         SavedPlace[]
+  nextTrip      NextTrip[]
+
+  @@index([category])
+  @@index([city])
+  @@index([contributorId])
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  userId    String
+  placeId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place     Place    @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, placeId])
+  @@index([placeId])
+}
+
+model SavedPlace {
+  id        String   @id @default(cuid())
+  userId    String
+  placeId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place     Place    @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, placeId])
+}
+
+model NextTrip {
+  id        String   @id @default(cuid())
+  userId    String
+  placeId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  place     Place    @relation(fields: [placeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, placeId])
+}
+
+model Badge {
+  id          String      @id @default(cuid())
+  name        String
+  description String
+  icon        String
+  threshold   Int
+  type        String
+  users       UserBadge[]
+
+  @@unique([name, type])
+}
+
+model UserBadge {
+  id        String   @id @default(cuid())
+  userId    String
+  badgeId   String
+  awardedAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge     Badge    @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+}
+
+model Payment {
+  id            String   @id @default(cuid())
+  userId        String
+  amount        Int
+  status        String   @default("UNPAID")
+  paymentMethod String?
+  paidAt        DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
