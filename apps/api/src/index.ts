@@ -212,7 +212,7 @@ app.post("/api/places", auth, async (req: AuthedRequest, res, next) => {
     const body = placeSchema.parse(req.body);
     const normalizedName = body.name.toLowerCase().replace(/\s+/g, " ").trim();
     const duplicate = await prisma.place.findFirst({
-      where: { contributorId: req.userId, name: { contains: normalizedName, mode: "insensitive" }, city: body.city },
+      where: { contributorId: req.userId, name: { contains: normalizedName }, city: body.city },
     });
     if (duplicate) return res.status(409).json({ error: "You have already submitted a similar place" });
     const place = await prisma.place.create({ data: { ...body, mapUrl: body.mapUrl || null, coverImage: body.coverImage || null, contributorId: req.userId! } });
