@@ -2,6 +2,26 @@ export type User = { id: string; name: string; email: string; city?: string; ava
 
 export type Coordinates = { latitude: number; longitude: number }
 
+export type DetectedLocation = Coordinates & {
+  accuracy: number
+  timestamp: number
+  altitude?: number | null
+  heading?: number | null
+  speed?: number | null
+}
+
+export type ResolvedArea = {
+  formattedAddress: string
+  city: string | null
+  state: string | null
+  country: string | null
+  postalCode?: string | null
+}
+
+export type LocationPermissionState = 'prompt' | 'granted' | 'denied' | 'unsupported' | 'unknown'
+
+export type LocationStatus = 'idle' | 'prompt' | 'fetching' | 'granted' | 'denied' | 'unavailable' | 'timeout' | 'unsupported'
+
 export type PlaceLocation = Coordinates & {
   googlePlaceId: string | null
   name: string

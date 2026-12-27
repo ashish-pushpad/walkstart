@@ -17,13 +17,13 @@ import { useCurrentLocation } from '../hooks/useCurrentLocation'
 type AuthState = ReturnType<typeof useAuth>
 
 export function AppRoutes({ auth }: { auth: AuthState }) {
-  const { coordinates, locationLoading, locationError, requestLocation } = useCurrentLocation()
+  const locationState = useCurrentLocation()
 
   return (
     <>
       <Header user={auth.user} logout={auth.logout} />
       <Routes>
-        <Route path="/" element={<HomePage user={auth.user} coordinates={coordinates} locationLoading={locationLoading} locationError={locationError} requestLocation={() => requestLocation(true)} />} />
+        <Route path="/" element={<HomePage user={auth.user} locationState={locationState} />} />
         <Route path="/explore" element={<ExplorePage user={auth.user} />} />
         <Route path="/places/:id" element={<PlaceDetailsPage user={auth.user} />} />
         <Route path="/login" element={auth.user ? <Navigate to="/explore" /> : <AuthPage mode="login" login={auth.login} />} />
