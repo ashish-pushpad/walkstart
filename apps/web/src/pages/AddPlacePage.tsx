@@ -19,13 +19,16 @@ export function AddPlacePage({ user }: { user: User | null }) {
   const [locationSearch, setLocationSearch] = useState('')
   const [debouncedLocationSearch, setDebouncedLocationSearch] = useState('')
   const [selectedPlace, setSelectedPlace] = useState<PlaceLocation | null>(null)
+  const [locationSource, setLocationSource] = useState<'places' | 'gps' | null>(null)
   const [locationLoading, setLocationLoading] = useState(false)
   const [locationStatus, setLocationStatus] = useState('')
+
   useEffect(() => {
     const timeout = window.setTimeout(() => setDebouncedLocationSearch(locationSearch.trim()), 300)
     return () => window.clearTimeout(timeout)
   }, [locationSearch])
-  const { data: placeSearch, isLoading: searchingPlaces, isError: placeSearchFailed, refetch: retryPlaceSearch } = useQuery({
+
+  const { data: placeSearch, isLoading: searchingPlaces, isError: placeSearchFailed, error: placeSearchError, refetch: retryPlaceSearch } = useQuery({
     queryKey: ['place-autocomplete', debouncedLocationSearch],
     queryFn: () => api(`/maps/autocomplete?input=${encodeURIComponent(debouncedLocationSearch)}`),
     enabled: !!user && !selectedPlace && debouncedLocationSearch.length >= 2,
@@ -37,9 +40,10 @@ export function AddPlacePage({ user }: { user: User | null }) {
     try {
       const details: PlaceLocation = await api(`/maps/place/${encodeURIComponent(suggestion.placeId)}`)
       setSelectedPlace(details)
+      setLocationSource('places')
       setLocationSearch(details.formattedAddress)
       setName(current => current.trim() ? current : details.name)
-      setLocationStatus('Place location confirmed.')
+      setLocationStatus('Place location confirmed from Google Places.')
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to load this place.'
       setLocationStatus(message)
@@ -78,8 +82,9 @@ export function AddPlacePage({ user }: { user: User | null }) {
           googleMapsUrl: details.googleMapsUrl,
         }
         setSelectedPlace(location)
+        setLocationSource('gps')
         setLocationSearch(location.formattedAddress)
-        setLocationStatus('Current place location confirmed.')
+        setLocationStatus('Current GPS location confirmed.')
       })
       .catch(error => {
         const code = geolocationErrorCode(error)
@@ -133,7 +138,12 @@ export function AddPlacePage({ user }: { user: User | null }) {
     } catch (error: any) { toast.error(error.message) }
     finally { setLoading(false) }
   }
+
   if (!user) return <Navigate to="/login" />
+  const locationArea = selectedPlace
+    ? [selectedPlace.city, selectedPlace.state, selectedPlace.country].filter(Boolean).join(', ')
+    : ''
+
   return (
     <main className="page-section form-page">
       <div className="explore-heading"><div><span className="kicker">SHARE A DISCOVERY</span><h1>Add a recommendation</h1></div><p>Choose the place itself; your current location is only used if you are there.</p></div>
@@ -147,15 +157,24 @@ export function AddPlacePage({ user }: { user: User | null }) {
             <label htmlFor="place-location-search">Place location</label>
             {selectedPlace ? (
               <div className="place-location-confirmation">
-                <div><MapPin size={18} /><span><strong>{selectedPlace.name || 'Selected place'}</strong><small>{selectedPlace.formattedAddress}</small></span></div>
-                <a href={selectedPlace.googleMapsUrl} target="_blank" rel="noreferrer">Open in Google Maps <ArrowRight size={14} /></a>
-                <button type="button" className="text-link" onClick={() => { setSelectedPlace(null); setLocationSearch(''); setLocationStatus('') }}>Change location</button>
+                <div>
+                  <MapPin size={18} />
+                  <span>
+                    <strong>{selectedPlace.name || locationArea || 'Selected place'}</strong>
+                    <small>{selectedPlace.formattedAddress}</small>
+                    {locationArea && <small className="place-location-meta">{locationArea} · {locationSource === 'places' ? 'Google Places' : 'Current GPS'}</small>}
+                  </span>
+                </div>
+                <div className="place-location-actions-col">
+                  <a href={selectedPlace.googleMapsUrl} target="_blank" rel="noreferrer">Open in Google Maps <ArrowRight size={14} /></a>
+                  <button type="button" className="text-link" onClick={() => { setSelectedPlace(null); setLocationSource(null); setLocationSearch(''); setLocationStatus('') }}>Change location</button>
+                </div>
               </div>
             ) : (
               <>
-                <input id="place-location-search" value={locationSearch} onChange={event => { setLocationSearch(event.target.value); setLocationStatus('') }} placeholder="Search for the actual place" autoComplete="off" aria-autocomplete="list" aria-expanded={!!placeSearch?.suggestions?.length} />
+                <input id="place-location-search" value={locationSearch} onChange={event => { setLocationSearch(event.target.value); setLocationStatus('') }} placeholder="Search for the actual place (e.g. cafe in Bhopal)" autoComplete="off" aria-autocomplete="list" aria-expanded={!!placeSearch?.suggestions?.length} />
                 {searchingPlaces && <p className="location-feedback">Searching Google Places…</p>}
-                {placeSearchFailed && <div className="location-feedback" role="alert">Place search failed. <button type="button" className="text-link" onClick={() => retryPlaceSearch()}>Retry search</button></div>}
+                {placeSearchFailed && <div className="location-feedback" role="alert">{placeSearchError instanceof Error ? placeSearchError.message : 'Place search failed.'} <button type="button" className="text-link" onClick={() => retryPlaceSearch()}>Retry search</button></div>}
                 {!!placeSearch?.suggestions?.length && <ul className="place-suggestions" role="listbox">{placeSearch.suggestions.map((suggestion: PlaceSuggestion) => <li key={suggestion.placeId}><button type="button" role="option" onClick={() => choosePlace(suggestion)}><MapPin size={16} /><span><strong>{suggestion.name}</strong><small>{suggestion.text}</small></span></button></li>)}</ul>}
                 {locationSearch.length >= 2 && !searchingPlaces && !placeSearchFailed && placeSearch?.suggestions?.length === 0 && <p className="location-feedback">No places found. Try another search.</p>}
               </>

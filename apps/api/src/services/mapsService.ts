@@ -105,6 +105,33 @@ export function parseReverseGeocodeResponse(result: GeocodeResult | null, latitu
   };
 }
 
+function buildGoogleApiError(response: Response, result: { error?: { message?: string; status?: string; details?: Array<{ reason?: string }> } } | null, serviceLabel: string) {
+  const apiError = result?.error;
+  const googleStatus = apiError?.status || `HTTP_${response.status}`;
+  const errorMessage = apiError?.message || "";
+  const reasons = (apiError?.details || []).map((detail) => detail.reason).filter(Boolean);
+  const invalidKey = reasons.includes("API_KEY_INVALID") || /api key not valid/i.test(errorMessage);
+  const billingDisabled = reasons.includes("BILLING_DISABLED") || /enable billing/i.test(errorMessage);
+  const quotaExceeded = response.status === 429 || googleStatus === "RESOURCE_EXHAUSTED";
+  const permissionDenied = response.status === 403 || googleStatus === "PERMISSION_DENIED";
+  const error = invalidKey
+    ? "Google Maps API key is invalid. Check GOOGLE_MAPS_API_KEY on the server."
+    : billingDisabled
+      ? "Google Maps billing is disabled for the configured API key."
+      : quotaExceeded
+        ? `${serviceLabel} quota has been exceeded. Please try again later.`
+        : permissionDenied
+          ? `${serviceLabel} denied the request. Check that the API is enabled and the key allows server-side requests.`
+          : `${serviceLabel} failed (${googleStatus}).`;
+  console.error(`${serviceLabel} failed`, {
+    httpStatus: response.status,
+    googleStatus,
+    reasons,
+    billingDisabled,
+  });
+  return new ApiError(quotaExceeded ? 429 : 502, error);
+}
+
 export async function reverseGeocode({ latitude, longitude }: Coordinates) {
   if (!env.googleMapsApiKey) {
     console.warn("GOOGLE_MAPS_API_KEY is not configured; returning raw coordinates for reverse geocoding.");
@@ -121,30 +148,7 @@ export async function reverseGeocode({ latitude, longitude }: Coordinates) {
   });
   const result = await response.json().catch(() => null) as GeocodeResult | null;
   if (!response.ok) {
-    const apiError = result?.error;
-    const googleStatus = apiError?.status || `HTTP_${response.status}`;
-    const errorMessage = apiError?.message || "";
-    const reasons = (apiError?.details || []).map((detail) => detail.reason).filter(Boolean);
-    const invalidKey = reasons.includes("API_KEY_INVALID") || /api key not valid/i.test(errorMessage);
-    const billingDisabled = reasons.includes("BILLING_DISABLED") || /enable billing/i.test(errorMessage);
-    const quotaExceeded = response.status === 429 || googleStatus === "RESOURCE_EXHAUSTED";
-    const permissionDenied = response.status === 403 || googleStatus === "PERMISSION_DENIED";
-    const error = invalidKey
-      ? "Google Maps API key is invalid. Check GOOGLE_MAPS_API_KEY on the server."
-      : billingDisabled
-        ? "Google Maps billing is disabled for the configured API key."
-        : quotaExceeded
-          ? "Google Geocoding quota has been exceeded. Please try again later."
-          : permissionDenied
-            ? "Google Geocoding denied the request. Check that the Geocoding API v4 is enabled and the API key allows server-side requests."
-            : `Google reverse geocoding failed (${googleStatus}).`;
-    console.error("Google reverse geocoding failed", {
-      httpStatus: response.status,
-      googleStatus,
-      reasons,
-      billingDisabled,
-    });
-    throw new ApiError(quotaExceeded ? 429 : 502, error);
+    throw buildGoogleApiError(response, result, "Google Geocoding");
   }
 
   return parseReverseGeocodeResponse(result, latitude, longitude);
@@ -161,7 +165,8 @@ export async function autocompletePlaces(input: string) {
     },
     body: JSON.stringify({ input }),
   });
-  const result = await response.json() as {
+  const result = await response.json().catch(() => null) as {
+    error?: { message?: string; status?: string; details?: Array<{ reason?: string }> };
     suggestions?: Array<{
       placePrediction?: {
         placeId?: string;
@@ -169,15 +174,47 @@ export async function autocompletePlaces(input: string) {
         structuredFormat?: { mainText?: { text?: string } };
       };
     }>;
-  };
-  if (!response.ok) throw new ApiError(502, "Google Places search is unavailable");
+  } | null;
+  if (!response.ok) {
+    throw buildGoogleApiError(response, result, "Google Places search");
+  }
   return {
-    suggestions: (result.suggestions || []).flatMap(({ placePrediction }) =>
+    suggestions: (result?.suggestions || []).flatMap(({ placePrediction }) =>
       placePrediction?.placeId ? [{
         placeId: placePrediction.placeId,
         text: placePrediction.text?.text || "",
         name: placePrediction.structuredFormat?.mainText?.text || placePrediction.text?.text || "",
       }] : []),
+  };
+}
+
+export type PlaceDetailsApiResponse = {
+  error?: { message?: string; status?: string; details?: Array<{ reason?: string }> };
+  id?: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  location?: { latitude?: number; longitude?: number };
+  addressComponents?: AddressComponent[];
+  googleMapsUri?: string;
+};
+
+export function parsePlaceDetailsResponse(result: PlaceDetailsApiResponse | null) {
+  const latitude = result?.location?.latitude;
+  const longitude = result?.location?.longitude;
+  if (!result?.id || !result.formattedAddress || latitude === undefined || longitude === undefined) {
+    throw new ApiError(502, "Google Place details are incomplete");
+  }
+  return {
+    googlePlaceId: result.id,
+    name: result.displayName?.text || "",
+    formattedAddress: result.formattedAddress,
+    city: addressComponent(result.addressComponents, ...CITY_COMPONENT_TYPES),
+    state: addressComponent(result.addressComponents, "administrative_area_level_1"),
+    country: addressComponent(result.addressComponents, "country"),
+    postalCode: addressComponent(result.addressComponents, "postal_code"),
+    latitude,
+    longitude,
+    googleMapsUrl: result.googleMapsUri || googleMapsUrl(latitude, longitude),
   };
 }
 
@@ -189,29 +226,9 @@ export async function getPlaceDetails(placeId: string) {
       "X-Goog-FieldMask": "id,displayName,formattedAddress,location,addressComponents,googleMapsUri",
     },
   });
-  const result = await response.json() as {
-    id?: string;
-    displayName?: { text?: string };
-    formattedAddress?: string;
-    location?: { latitude?: number; longitude?: number };
-    addressComponents?: Array<{ longText: string; types: string[] }>;
-    googleMapsUri?: string;
-  };
-  const latitude = result.location?.latitude;
-  const longitude = result.location?.longitude;
-  if (!response.ok || !result.id || !result.formattedAddress || latitude === undefined || longitude === undefined) {
-    throw new ApiError(502, "Google Place details are unavailable");
+  const result = await response.json().catch(() => null) as PlaceDetailsApiResponse | null;
+  if (!response.ok) {
+    throw buildGoogleApiError(response, result, "Google Place details");
   }
-  return {
-    googlePlaceId: result.id,
-    name: result.displayName?.text || "",
-    formattedAddress: result.formattedAddress,
-    city: addressComponent(result.addressComponents, "locality", "postal_town", "sublocality_level_1", "administrative_area_level_2"),
-    state: addressComponent(result.addressComponents, "administrative_area_level_1"),
-    country: addressComponent(result.addressComponents, "country"),
-    postalCode: addressComponent(result.addressComponents, "postal_code"),
-    latitude,
-    longitude,
-    googleMapsUrl: result.googleMapsUri || googleMapsUrl(latitude, longitude),
-  };
+  return parsePlaceDetailsResponse(result);
 }

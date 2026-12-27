@@ -9,9 +9,10 @@
     "dev": "concurrently -k -n API,WEB \"npm run dev --prefix apps/api\" \"npm run dev --prefix apps/web -- --host 0.0.0.0\"",
     "dev:api": "npm run dev --prefix apps/api",
     "dev:web": "npm run dev --prefix apps/web",
-    "build": "npm run build --prefix apps/web",
+    "build": "npm run build:api && npm run build:web",
     "build:api": "npm run build --prefix apps/api",
-    "build:all": "npm run build:api && npm run build",
+    "build:web": "npm run build --prefix apps/web",
+    "build:all": "npm run build:api && npm run build:web",
     "start": "node apps/api/start.js",
     "db:setup": "npm run db:migrate --prefix apps/api && npm run db:seed --prefix apps/api"
   },
